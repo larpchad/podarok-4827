@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="referrer" content="no-referrer">
+<title>Подарок</title>
+<style>
+*{box-sizing:border-box;margin:0}
+body{min-height:100vh;min-height:100svh;display:flex;align-items:center;justify-content:center;padding:24px;background:#16392c;color:#f7f0e1;font:18px/1.4 ui-monospace,Consolas,Menlo,monospace}
+form{width:100%;max-width:340px;text-align:center}
+canvas{width:132px;height:120px;image-rendering:pixelated;margin-bottom:26px}
+label{display:block;margin-bottom:16px;font-size:20px}
+input,button{display:block;width:100%;height:52px;border:4px solid #e0bd7a;border-radius:0;font:inherit;text-align:center}
+input{background:#0f2a20;color:#fff;margin-bottom:14px}
+button{background:#e0bd7a;color:#24342c;cursor:pointer}
+button:disabled{opacity:.6}
+input:focus-visible,button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+p{min-height:52px;margin-top:16px}
+</style>
+</head>
+<body>
+<form id="f">
+  <canvas id="g" width="11" height="10" aria-hidden="true"></canvas>
+  <label for="p">Чтобы открыть, нужен пароль</label>
+  <input id="p" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" required>
+  <button id="b">Открыть</button>
+  <p id="m" role="status"></p>
+</form>
+<script>
+(() => { // своя область имён, чтобы не мешать скрипту самой страницы
+const CFG = {"salt":"Ao5InSkUvXv/WUPNfFxiIQ==","iter":600000,"sizes":[127792,472224,3986000,20672,1840160,14240,723936,577040,1037424,17600,42064,341904,443712,1518208,70560,57968,49152,810480,454064,813520,69776,191632,253824,149376,186832,159776,269744,74384,109136,526752,638448,220304,98288,64608,47024,70752,90224,65808,5641520,977712]};
+const $ = id => document.getElementById(id);
+const gift = ['..gg...gg..','.g..g.g..g.','..ggggggg..','RRRRRgRRRRR','RWRRRgRRRRR','ggggggggggg','.RRRRgRRRR.','.RWRRgRRRR.','.RWRRgRRRR.','.RRRRgRRRR.'], gx = $('g').getContext('2d');
+gift.forEach((r, j) => [...r].forEach((c, i) => { if (c !== '.') { gx.fillStyle = { g: '#f2c14e', R: '#e2483d', W: '#fff' }[c]; gx.fillRect(i, j, 1, 1); } }));
+
+/* Зашифрованные файлы качаются сразу, пока вводят пароль */
+let got = 0; const total = CFG.sizes.reduce((a, b) => a + b, 0);
+async function load(i, tries = 3) {
+  let mine = 0;
+  try {
+    const r = await fetch(i + '.bin'); if (!r.ok) throw new Error(r.status);
+    if (!r.body) { const b = new Uint8Array(await r.arrayBuffer()); got += b.length; return b; }
+    const rd = r.body.getReader(), parts = [];
+    for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); mine += value.length; got += value.length; }
+    const out = new Uint8Array(mine); let o = 0; for (const p of parts) { out.set(p, o); o += p.length; }
+    if (mine !== CFG.sizes[i]) throw new Error('size');
+    return out;
+  } catch (e) { got -= mine; if (tries > 1) { await new Promise(z => setTimeout(z, 900)); return load(i, tries - 1); } throw e; }
+}
+const files = CFG.sizes.map(() => null); let next = 0;
+const start = () => { next = 0; files.forEach((_, i) => { let ok, no; const p = new Promise((a, b) => { ok = a; no = b; }); p.catch(() => {}); files[i] = { p, ok, no }; });
+  const work = async () => { while (next < files.length) { const i = next++; try { files[i].ok(await load(i)); } catch (e) { files[i].no(new Error('net')); } } };
+  for (let k = 0; k < 4; k++) work(); };
+start();
+
+const bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+async function keys(pw) {
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw.trim().normalize('NFC')), 'PBKDF2', false, ['deriveBits']);
+  const k = new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: bytes(CFG.salt), iterations: CFG.iter }, base, 512));
+  return [await crypto.subtle.importKey('raw', k.slice(0, 32), 'AES-CBC', false, ['decrypt']), await crypto.subtle.importKey('raw', k.slice(32), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify'])];
+}
+/* файл: iv(16) + шифротекст + hmac(32) от (iv + шифротекст + номер файла) */
+async function open_(k, i) {
+  const d = await files[i].p, body = d.subarray(0, d.length - 32), msg = new Uint8Array(body.length + 4);
+  msg.set(body); new DataView(msg.buffer).setUint32(body.length, i);
+  if (!await crypto.subtle.verify('HMAC', k[1], d.subarray(d.length - 32), msg)) throw new Error('pw');
+  return crypto.subtle.decrypt({ name: 'AES-CBC', iv: body.subarray(0, 16) }, k[0], body.subarray(16));
+}
+$('f').onsubmit = async e => {
+  e.preventDefault(); $('b').disabled = true; $('m').textContent = 'Проверяю пароль...'; let t;
+  try {
+    if (!window.crypto || !crypto.subtle) throw new Error('old');
+    const k = await keys($('p').value), page = JSON.parse(new TextDecoder().decode(await open_(k, 0)));
+    t = setInterval(() => { $('m').textContent = 'Распаковываю подарок: ' + Math.min(99, Math.floor(got / total * 100)) + '%'; }, 120);
+    let html = page.html;
+    const urls = await Promise.all(page.files.map(async (f, n) => URL.createObjectURL(new Blob([await open_(k, n + 1)], { type: f.type }))));
+    clearInterval(t);
+    page.files.forEach((f, n) => { html = html.split('"' + f.name + '"').join('"' + urls[n] + '"'); });
+    document.open(); document.write(html); document.close();
+  } catch (x) {
+    clearInterval(t); $('b').disabled = false;
+    $('m').textContent = x.message === 'pw' ? 'Пароль не подошёл. Проверь раскладку и большие буквы.' : x.message === 'old' ? 'Этот браузер не умеет открывать подарок. Попробуй Chrome или Safari.' : 'Не всё загрузилось. Проверь интернет и нажми ещё раз.';
+    if (x.message === 'net') { got = 0; start(); }
+  }
+};
+})();
+</script>
+</body>
+</html>
